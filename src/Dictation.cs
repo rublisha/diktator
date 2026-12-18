@@ -10,9 +10,9 @@ using System.Windows.Forms;
 [assembly:System.Reflection.AssemblyTitle("Диктатор")]
 [assembly:System.Reflection.AssemblyProduct("Диктатор")]
 [assembly:System.Reflection.AssemblyDescription("Локальная голосовая диктовка по Caps Lock")]
-[assembly:System.Reflection.AssemblyVersion("0.1.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("0.1.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("0.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.1.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("0.1.1.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("0.1.1")]
 
 class Microphone {
     [StructLayout(LayoutKind.Sequential, Pack=2)]
@@ -171,6 +171,45 @@ class Caps {
         return tap;
     }
 }
+internal static class EditInsertion {
+    const uint ReplaceSelection=0x00c2;
+    const uint AbortIfHung=0x0002, ErrorOnExit=0x0020;
+    const int WindowStyle=-16, Password=0x0020, ReadOnly=0x0800;
+
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd,StringBuilder name,int capacity);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int GetWindowLong(IntPtr hwnd,int index);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowUnicode(IntPtr hwnd);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint message,IntPtr parameter,
+        string text,uint flags,uint timeout,out IntPtr result);
+
+    internal static bool IsEditClass(string name) {
+        return String.Equals(name,"Edit",StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(name,"RichEditD2DPT",StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(name,"RichEdit20W",StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(name,"RICHEDIT50W",StringComparison.OrdinalIgnoreCase);
+    }
+    internal static bool Supports(IntPtr hwnd) {
+        if(hwnd==IntPtr.Zero || !IsWindowUnicode(hwnd))return false;
+        var name=new StringBuilder(128);
+        return GetClassName(hwnd,name,name.Capacity)>0 && IsEditClass(name.ToString());
+    }
+    internal static bool Replace(IntPtr hwnd,string text) {
+        if(!Supports(hwnd) || !IsWindowEnabled(hwnd) || (GetWindowLong(hwnd,WindowStyle)&(Password|ReadOnly))!=0)
+            return false;
+        if(String.IsNullOrEmpty(text) || text.IndexOf('\0')>=0)return false;
+        // The native edit control inserts the entire phrase at the caret and can undo it in one step.
+        IntPtr result;
+        return SendMessageTimeout(hwnd,ReplaceSelection,new IntPtr(1),text,
+            AbortIfHung|ErrorOnExit,750,out result)!=IntPtr.Zero;
+    }
+}
+
 class Dictation : Form {
     delegate IntPtr Keyboard(int code,IntPtr msg,IntPtr info);
     [DllImport("user32")] static extern IntPtr SetWindowsHookEx(int type,Keyboard cb,IntPtr module,uint thread);
@@ -288,9 +327,20 @@ class Dictation : Form {
         for(int i=0;i<80 && Modifiers() && !cancelled && !closing;i++)await Task.Delay(25);
         if(cancelled||closing||Modifiers()||!SameTarget())return false;
         if(domain!=null && await global::Site.Resolve(target)!=domain)return false;
-        var keys=KeysFor(enter?result.TrimEnd():result,enter);
-        if(cancelled||closing||Modifiers()||!SameTarget()||AppName(target)!=app)return false;
+        string text=enter?result.TrimEnd():result;
+        if(!CanDeliver())return false;
+        if(String.Equals(app,"notepad",StringComparison.OrdinalIgnoreCase) && EditInsertion.Supports(focus)){
+            if(!EditInsertion.Replace(focus,text))return false;
+            if(!enter)return true;
+            if(!CanDeliver())return true; // Text was already delivered. Do not send Enter into another window.
+            var enterKeys=KeysFor("",true);
+            return SendInput((uint)enterKeys.Length,enterKeys,40)==enterKeys.Length;
+        }
+        var keys=KeysFor(text,enter);
         return SendInput((uint)keys.Length,keys,40)==keys.Length;
+    }
+    bool CanDeliver(){
+        return !cancelled && !closing && !Modifiers() && SameTarget() && AppName(target)==app;
     }
     void Status(string text,int duration=0) {
         ClientSize=new Size(recording?580:440,52);wave.Visible=recording;label.Visible=!recording;label.Text=text;

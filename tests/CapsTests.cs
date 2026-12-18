@@ -1,7 +1,49 @@
 ﻿using System;
+using System.Runtime.InteropServices;
+using System.Text;
 class CapsTests {
     static void Check(bool ok){if(!ok)throw new Exception("Caps test failed");}
-    [STAThread] static void Main(){
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr LoadLibrary(string path);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int ex,string kind,string text,uint style,
+        int x,int y,int width,int height,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr param);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd,uint msg,IntPtr wparam,IntPtr lparam);
+    [DllImport("user32.dll")]
+    static extern bool DestroyWindow(IntPtr hwnd);
+    static string ReadField(IntPtr hwnd){
+        var text=new StringBuilder(512);
+        GetWindowText(hwnd,text,text.Capacity);
+        return text.ToString();
+    }
+    static void CheckNativeEdit(string kind){
+        var hwnd=CreateWindowEx(0,kind,"До / после",0x80000004,0,0,400,200,
+            IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+        if(hwnd==IntPtr.Zero)throw new Exception(kind+" creation failed");
+        try{
+            SendMessage(hwnd,0xb1,new IntPtr(3),new IntPtr(3));
+            const string phrase="В блокноте длинная русская фраза вставляется целиком, со всеми словами и пробелами.";
+            if(!EditInsertion.Replace(hwnd,phrase))throw new Exception(kind+" replace failed; supports="+EditInsertion.Supports(hwnd));
+            if(ReadField(hwnd)!="До "+phrase+"/ после")throw new Exception(kind+" after insert: "+ReadField(hwnd));
+            if(SendMessage(hwnd,0xc6,IntPtr.Zero,IntPtr.Zero)==IntPtr.Zero)throw new Exception(kind+" cannot undo");
+            if(SendMessage(hwnd,0xc7,IntPtr.Zero,IntPtr.Zero)==IntPtr.Zero)throw new Exception(kind+" undo failed");
+            if(ReadField(hwnd)!="До / после")throw new Exception(kind+" after undo or read-only: "+ReadField(hwnd));
+            SendMessage(hwnd,0xb1,new IntPtr(3),new IntPtr(4));
+            if(!EditInsertion.Replace(hwnd,phrase) || ReadField(hwnd)!="До "+phrase+" после")
+                throw new Exception(kind+" selected text was not replaced");
+            SendMessage(hwnd,0xcf,new IntPtr(1),IntPtr.Zero);
+            if(EditInsertion.Replace(hwnd,phrase))throw new Exception(kind+" read-only guard failed");
+            if(ReadField(hwnd)!="До "+phrase+" после")throw new Exception(kind+" read-only text changed");
+        }finally{DestroyWindow(hwnd);}
+    }
+    [STAThread] static int Main(){
+        try{Run();return 0;}
+        catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+    static void Run(){
         var p=new Preferences();
         var r=p.Remember("Telegram");
         Check(!p.SendEnter(r,false,false));
@@ -32,6 +74,12 @@ class CapsTests {
             {Check(o.Controls.Count>=3);}
         }
         Console.WriteLine("Modes, overrides, JSON, domains, keyboard events and forms OK");
+        Check(EditInsertion.IsEditClass("RichEditD2DPT"));
+        Check(!EditInsertion.IsEditClass("Chrome_RenderWidgetHostHWND"));
+        CheckNativeEdit("Edit");
+        Check(LoadLibrary("msftedit.dll")!=IntPtr.Zero);
+        CheckNativeEdit("RICHEDIT50W");
+        Console.WriteLine("Unicode block insertion, selection, undo and read-only checks OK");
         var key=new Caps();
         key.Press();Check(!key.Hold(299));Check(key.Release(299));
         key.Press();Check(key.Hold(300));key.Press();Check(!key.Hold(600));Check(!key.Release(900));

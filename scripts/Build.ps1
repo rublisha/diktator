@@ -40,7 +40,7 @@ try {
     if ($LASTEXITCODE) { throw 'Diktator.exe build failed' }
 
     Copy-Item README.md,LICENSE,THIRD-PARTY.md,third_party/LICENSE-Silero.txt $out -Force
-    Compress-Archive -LiteralPath $out -DestinationPath 'dist/Diktator-0.1.0-win64.zip' -Force
+    Compress-Archive -LiteralPath $out -DestinationPath 'dist/Diktator-0.1.1-win64.zip' -Force
 } finally {
     Pop-Location
 }

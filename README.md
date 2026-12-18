@@ -4,7 +4,7 @@
 
 ## Запуск
 
-1. Скачай `Diktator-0.1.0-win64.zip` из [Releases](https://github.com/rublisha/diktator/releases), распакуй целиком и запусти `Diktator.exe`.
+1. Скачай `Diktator-0.1.1-win64.zip` из [Releases](https://github.com/rublisha/diktator/releases), распакуй целиком и запусти `Diktator.exe`.
 2. Открой поле ввода, зажми Caps Lock и дождись плашки записи.
 3. Скажи фразу и отпусти клавишу. Esc отменяет диктовку.
 
